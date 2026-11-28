@@ -11,6 +11,7 @@
   const MODE_KEY = 'habesha_wallet_mode';
   const USER_KEY = 'habesha_registered_user';
   const ADMIN_CONFIG_KEY = 'habesha_admin_config_v1';
+  const WALLET_EPOCH_KEY = 'habesha_wallet_epoch';
   const DEFAULT_DEMO_BALANCE = 1000.0;
   const DEFAULT_REAL_BALANCE = 0.0;
   const DEFAULT_BONUS_BALANCE = 0.0;
@@ -646,8 +647,26 @@
         if (data && typeof data.balance !== 'undefined' && !isNaN(parseFloat(data.balance))) {
           const cloudBal = Math.max(0, round2(parseFloat(data.balance)));
           const cloudBonus = Math.max(0, round2(parseFloat(data.bonus_balance || 0)));
-          const localReal = getRealBalance();
-          const localBonus = getBonusBalance();
+          const serverEpoch = data.walletEpoch ? String(data.walletEpoch) : '';
+          const localEpoch = localStorage.getItem(WALLET_EPOCH_KEY) || '';
+
+          // If server walletEpoch changed (e.g., admin cleared balances), purge stale local storage immediately
+          if (serverEpoch && serverEpoch !== localEpoch) {
+            try {
+              localStorage.setItem(WALLET_EPOCH_KEY, serverEpoch);
+              localStorage.setItem(STORAGE_KEY_REAL, cloudBal.toFixed(2));
+              localStorage.setItem(STORAGE_KEY_BONUS, cloudBonus.toFixed(2));
+              localStorage.setItem('habesha_wallet_synced', 'true');
+              localStorage.removeItem('habesha_balance_pending_sync');
+              localStorage.removeItem('habesha_balance_mod_ts');
+              localStorage.removeItem('habesha_balance_last_loss_ts');
+            } catch (e) {}
+            hasUnsyncedChanges = false;
+            syncLegacyStorages(get());
+            notifyAll(get());
+            if (typeof callback === 'function') callback(cloudBal);
+            return;
+          }
 
           const isPending = localStorage.getItem('habesha_balance_pending_sync') === 'true';
           const modTs = parseInt(localStorage.getItem('habesha_balance_mod_ts') || '0', 10);
@@ -658,35 +677,13 @@
             try { localStorage.removeItem('habesha_balance_pending_sync'); } catch(e) {}
           }
 
-          // Case 1: Cloud balance is higher (player won money on server or deposit was approved on server)
-          if (cloudBal > localReal) {
-            localStorage.setItem(STORAGE_KEY_REAL, cloudBal.toFixed(2));
-            localStorage.setItem(STORAGE_KEY_BONUS, cloudBonus.toFixed(2));
-            localStorage.setItem('habesha_wallet_synced', 'true');
-            hasUnsyncedChanges = false;
-            try { localStorage.removeItem('habesha_balance_pending_sync'); } catch(e) {}
-            syncLegacyStorages(cloudBal);
-            notifyAll(cloudBal);
-            if (typeof callback === 'function') callback(cloudBal);
+          // Only hold local balance during the brief 4s window of an active in-flight game bet/win
+          if (!force && (hasUnsyncedChanges || isPending) && timeSinceMod < 4000) {
+            if (typeof callback === 'function') callback(getRealBalance());
             return;
           }
 
-          // Case 2: Local balance is higher than cloud (e.g. deposit approved via bot or local credit)
-          if (localReal > 0 && cloudBal < localReal) {
-            const lastLossTs = parseInt(localStorage.getItem('habesha_balance_last_loss_ts') || '0', 10);
-            const hasRecentLoss = (Date.now() - lastLossTs) < 15000;
-            const activeInGame = !force && (hasUnsyncedChanges || (isPending && timeSinceMod < 10000) || hasRecentLoss);
-
-            if (!activeInGame) {
-              // Local deposit or balance is authoritative! Never let lower/stale cloud balance wipe out local funds!
-              console.log('[HabeshaWallet] Local balance is authoritative (' + localReal + ' > cloud ' + cloudBal + '). Healing cloud!');
-              syncLiveBalanceToCloud(true);
-              if (typeof callback === 'function') callback(localReal);
-              return;
-            }
-          }
-
-          // Case 3: Authoritative sync from cloud (balances match or confirmed wager loss)
+          // Server (/api/me) is ALWAYS authoritative — never let stale localStorage heal/inflate the server
           localStorage.setItem(STORAGE_KEY_REAL, cloudBal.toFixed(2));
           localStorage.setItem(STORAGE_KEY_BONUS, cloudBonus.toFixed(2));
           localStorage.setItem('habesha_wallet_synced', 'true');
@@ -750,7 +747,8 @@
             user_id: String(uid),
             balance: realBal,
             bonus_balance: bonusBal,
-            admin_authorized: true
+            client_epoch: localStorage.getItem(WALLET_EPOCH_KEY) || '',
+            source: 'client_sync'
           });
           if (typeof fetch === 'function') {
             fetch(`${CLOUD_API_BASE}/api/admin/user/update`, {
@@ -759,6 +757,12 @@
               body: payload,
               keepalive: true
             }).then(r => {
+              if (r.status === 409) {
+                hasUnsyncedChanges = false;
+                try { localStorage.removeItem('habesha_balance_pending_sync'); } catch(e) {}
+                fetchBalanceFromCloud(null, true);
+                return;
+              }
               if (r.ok) {
                 hasUnsyncedChanges = false;
                 try {

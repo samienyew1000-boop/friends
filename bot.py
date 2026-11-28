@@ -435,7 +435,7 @@ def get_user_webapp_url(chat_id, user=None):
     clean_name = urllib.parse.quote(full_name)
     clean_uname = urllib.parse.quote(username)
     ts = int(time.time())
-    return f"{WEBAPP_URL}?phone={clean_phone}&uid={chat_id}&name={clean_name}&username={clean_uname}&bal={real_bal:.2f}&bonus={bonus_bal:.2f}&ts={ts}&v=5.0"
+    return f"{WEBAPP_URL}?phone={clean_phone}&uid={chat_id}&name={clean_name}&username={clean_uname}&bal={real_bal:.2f}&bonus={bonus_bal:.2f}&ts={ts}&v=5.1"
 
 def get_main_reply_keyboard(chat_id, user=None):
     """
@@ -779,7 +779,8 @@ def push_balance_to_cloud(chat_id, new_balance, username="", bonus_balance=None)
             "username": username or "",
             "balance": round(float(new_balance), 2),
             "bonus_balance": round(float(bonus_balance), 2),
-            "admin_authorized": True
+            "admin_authorized": True,
+            "bot_admin": True
         }).encode("utf-8")
 
         headers = {
