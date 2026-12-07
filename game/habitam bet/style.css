@@ -4254,7 +4254,7 @@ button {
   left: 50%;
   bottom: 24px;
   transform: translateX(-50%);
-  z-index: 100;
+  z-index: 100000;
   padding: 10px 20px;
   border-radius: 999px;
   background: var(--panel2);

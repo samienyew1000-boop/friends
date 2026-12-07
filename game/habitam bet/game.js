@@ -19635,7 +19635,7 @@ document.addEventListener("click", (e) => {
 
   // Universal Coming Soon handler
   document.addEventListener("click", (e) => {
-    const target = e.target.closest("[data-coming-soon], .btn-load-red, .check-it-link");
+    const target = e.target.closest("[data-coming-soon]");
     if (target) {
       e.preventDefault();
       e.stopPropagation();
@@ -21270,6 +21270,12 @@ document.addEventListener("click", (e) => {
     on(btn, "click", () => {
       const siblingInput = btn.parentElement?.querySelector("input") || btn.closest(".betslip-tool, .check-bet-card")?.querySelector("input");
       const val = (siblingInput ? siblingInput.value.trim() : "") || $("check-bet-id")?.value.trim() || $("page-check-bet-id")?.value.trim() || "";
+      if (val && btn.closest("#betslip-panel")) {
+        if (typeof closeMobileDrawers === "function") closeMobileDrawers();
+        if (state.currentView !== "check-bet") applySubNav("check-bet");
+        const pageInput = $("page-check-bet-id");
+        if (pageInput) pageInput.value = val;
+      }
       checkAndShowTicket(val);
     });
   });
@@ -21885,11 +21891,11 @@ function simulateLiveOddsFluctuations() {
 }
 
 function init() {
+  const urlParams = new URLSearchParams(window.location.search);
   try {
     try { localStorage.removeItem("sport-betting-v1"); } catch (_) {}
     // Restore or auto-initialize session from Telegram, HabeshaWallet, or localStorage
     try {
-      const urlParams = new URLSearchParams(window.location.search);
       const tgUser = window.Telegram?.WebApp?.initDataUnsafe?.user;
       const walletUser = (window.HabeshaWallet && typeof window.HabeshaWallet.getUser === 'function') ? window.HabeshaWallet.getUser() : null;
       const paramUsername = urlParams.get("username") || (tgUser && tgUser.username) || (walletUser && walletUser.username);
